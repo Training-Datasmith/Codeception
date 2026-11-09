@@ -3,6 +3,7 @@ FROM php:8.2-cli-bookworm@sha256:ce09ca1d4b532edf9b0347b44a1968a80d9175addb581c4
 
 ARG COMPOSER_SHA256=6f1b891e1d4927d62740276c540fb490e47689e19e102c49e8da849794882f8c
 ARG PCOV_SHA256=23255c8c9335a9636ccb743f5302436a97a582a0bbde9869485be911bbc15da8
+ARG XDEBUG_SHA256=a942e420186e9156ee1b09b6ced0362474f405a060f2ca8d2575035ac83f578b
 
 RUN set -eux; \
     apt-get update; \
@@ -36,8 +37,11 @@ RUN set -eux; \
     pecl install /tmp/pcov-1.0.12.tgz; \
     docker-php-ext-enable pcov; \
     rm /tmp/pcov-1.0.12.tgz; \
-    pecl install xdebug-3.4.3; \
-    docker-php-ext-enable xdebug
+    curl -fsSL -o /tmp/xdebug-3.4.3.tgz "https://pecl.php.net/get/xdebug-3.4.3.tgz"; \
+    echo "${XDEBUG_SHA256}  /tmp/xdebug-3.4.3.tgz" | sha256sum -c -; \
+    pecl install /tmp/xdebug-3.4.3.tgz; \
+    docker-php-ext-enable xdebug; \
+    rm /tmp/xdebug-3.4.3.tgz
 
 RUN set -eux; \
     { \

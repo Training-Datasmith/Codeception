@@ -12,6 +12,59 @@ fi
 
 IMAGE_TAG="codeception-system-test:php82"
 
+# Validates Codeception aggregate footer for cli,unit,coverage on PHPUnit 11.
+# Returns 0 when output matches the known-good skip set; non-zero otherwise.
+validate_codecept_main_output() {
+  local outfile="$1"
+  if grep -qE '^(PHP )?Warning:' "$outfile"; then
+    echo "Warning in output" >&2
+    return 1
+  fi
+  if grep -qE '^(PHP )?Deprecated:' "$outfile"; then
+    echo "Deprecated in output" >&2
+    return 1
+  fi
+  if grep -qE '^FAILURES!|^ERRORS!|^WARNINGS!' "$outfile"; then
+    echo "defect banner in output" >&2
+    return 1
+  fi
+  if ! grep -qFx 'OK, but incomplete, skipped, or useless tests!' "$outfile"; then
+    echo "missing exact incomplete/skipped footer line" >&2
+    return 1
+  fi
+  if ! grep -qFx 'Tests: 557, Assertions: 1688, Skipped: 4.' "$outfile"; then
+    echo "missing exact Tests summary line" >&2
+    return 1
+  fi
+  if grep -qE 'Tests: 557, Assertions: 168[0-9], Skipped: 4\.' "$outfile" \
+    && ! grep -qFx 'Tests: 557, Assertions: 1688, Skipped: 4.' "$outfile"; then
+    echo "wrong assertion count in summary" >&2
+    return 1
+  fi
+  if grep -qE 'Failures: [1-9]|Errors: [1-9]|Warnings: [1-9]|Incomplete: [1-9]|Useless: [1-9]' "$outfile"; then
+    echo "non-zero defect counts in summary" >&2
+    return 1
+  fi
+  local skip_lines
+  skip_lines="$(grep -E '^S ' "$outfile" || true)"
+  local skip_count=0
+  if [[ -n "$skip_lines" ]]; then
+    skip_count="$(printf '%s\n' "$skip_lines" | grep -c '^S ' || true)"
+  fi
+  if [[ "$skip_count" -ne 4 ]]; then
+    echo "expected exactly 4 skipped tests (S lines), got ${skip_count}" >&2
+    return 1
+  fi
+  local bad_skip
+  bad_skip="$(printf '%s\n' "$skip_lines" | grep -vE '^S ErrorExpectationsCest: Expect (notice|warning|error|deprecation) works ' || true)"
+  if [[ -n "$bad_skip" ]]; then
+    echo "unexpected skipped test(s):" >&2
+    printf '%s\n' "$bad_skip" >&2
+    return 1
+  fi
+  return 0
+}
+
 run_in_container() {
   export COMPOSER_ALLOW_SUPERUSER=1
   export COMPOSER_ROOT_VERSION="${COMPOSER_ROOT_VERSION:-5.3.99}"
@@ -31,28 +84,42 @@ run_in_container() {
     if grep -qE '^(PHP )?Warning:' "$outfile"; then
       echo "FAIL ${label}: Warning in output" >&2
       cat "$outfile" >&2
+      rm -f "$outfile"
       exit 1
     fi
     if grep -qE '^(PHP )?Deprecated:' "$outfile"; then
       echo "FAIL ${label}: Deprecated in output" >&2
       cat "$outfile" >&2
+      rm -f "$outfile"
       exit 1
     fi
-    if grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$outfile"; then
+    if [[ "$label" == "codecept-main" ]]; then
+      if [[ "$ec" -ne 0 ]]; then
+        echo "FAIL ${label}: non-zero exit ${ec}" >&2
+        cat "$outfile" >&2
+        rm -f "$outfile"
+        exit 1
+      fi
+      if ! validate_codecept_main_output "$outfile"; then
+        echo "FAIL ${label}: codecept-main gate rejected output (exit ${ec})" >&2
+        cat "$outfile" >&2
+        rm -f "$outfile"
+        exit 1
+      fi
+      grep -Fx 'OK, but incomplete, skipped, or useless tests!' "$outfile"
+      grep -Fx 'Tests: 557, Assertions: 1688, Skipped: 4.' "$outfile"
+    elif grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$outfile"; then
       grep -E '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$outfile"
-    elif [[ "$label" == "codecept-main" ]] \
-      && grep -qE '^OK, but incomplete, skipped, or useless tests!$' "$outfile" \
-      && ! grep -qE 'Failures: [1-9]' "$outfile" \
-      && ! grep -qE '^FAILURES!|^ERRORS!|^WARNINGS!' "$outfile"; then
-      grep -E '^Tests: [0-9]+, Assertions: [0-9]+' "$outfile" | tail -1
+      if [[ "$ec" -ne 0 ]]; then
+        echo "FAIL ${label}: non-zero exit ${ec}" >&2
+        cat "$outfile" >&2
+        rm -f "$outfile"
+        exit 1
+      fi
     else
       echo "FAIL ${label}: missing strict OK line (exit ${ec})" >&2
       cat "$outfile" >&2
-      exit 1
-    fi
-    if [[ "$ec" -ne 0 ]]; then
-      echo "FAIL ${label}: non-zero exit ${ec}" >&2
-      cat "$outfile" >&2
+      rm -f "$outfile"
       exit 1
     fi
     rm -f "$outfile"
@@ -108,6 +175,24 @@ PHP
 
   echo "== consumer phpunit suite =="
   strict_run consumer-phpunit vendor/bin/phpunit --colors=never -c tests/phpunit/phpunit.xml.dist
+
+  echo "== codecept-main strict gate demo (wrong assertion count must fail) =="
+  demo_gate="$(mktemp)"
+  cat >"$demo_gate" <<'EOF'
+OK, but incomplete, skipped, or useless tests!
+Tests: 557, Assertions: 1687, Skipped: 4.
+S ErrorExpectationsCest: Expect notice works (0.00s)
+S ErrorExpectationsCest: Expect warning works (0.00s)
+S ErrorExpectationsCest: Expect error works (0.00s)
+S ErrorExpectationsCest: Expect deprecation works (0.00s)
+EOF
+  if validate_codecept_main_output "$demo_gate" 2>/dev/null; then
+    echo "FAIL: codecept-main gate should reject wrong assertion count" >&2
+    rm -f "$demo_gate"
+    exit 1
+  fi
+  echo "codecept-main gate demo: rejected Tests: 557, Assertions: 1687, Skipped: 4."
+  rm -f "$demo_gate"
 
   echo "== codecept cli,unit,coverage =="
   php -d pcov.directory="${REPO_ROOT}/tests/data/app" -S 127.0.0.1:8008 -t tests/data/app >/tmp/php8008.log 2>&1 &
@@ -171,38 +256,43 @@ PHP
   echo "== system cluster phpunit =="
   strict_run system-cluster vendor/bin/phpunit --colors=never -c tests/system/phpunit.xml.dist
 
-  echo "== module-webdriver unit (package composer install for dev autoload) =="
-  (
-    cd vendor/codeception/module-webdriver
-    composer install --no-interaction --no-progress --ansi
-  )
-  strict_run module-webdriver-unit bash -c "cd vendor/codeception/module-webdriver && php \"${REPO_ROOT}/codecept\" run --no-ansi -c . unit"
+  echo "== module-webdriver unit =="
+  strict_run module-webdriver-unit php codecept run --no-ansi -c vendor/codeception/module-webdriver/ unit
 
-  echo "== module-webdriver web chromedriver (optional) =="
-  if chromedriver --version >/dev/null 2>&1; then
-    if chromedriver --help 2>&1 | grep -q url-base; then
-      php -S 127.0.0.1:8000 -t vendor/codeception/module-webdriver/tests/data/app >/tmp/wdapp.log 2>&1 &
-      wdapp=$!
-      chromedriver --port=9515 --allowed-ips=127.0.0.1 --allowed-origins='*' --url-base=/wd/hub >/tmp/chromedriver.log 2>&1 &
-      wd=$!
-      sleep 2
-      set +e
-      php codecept run --no-ansi -c vendor/codeception/module-webdriver/ web --env chromedriver >"$REPO_ROOT/tmp-wdweb.out" 2>&1
-      wdec=$?
-      set -e
-      kill "$wd" "$wdapp" 2>/dev/null || true
-      wait "$wd" 2>/dev/null || true
-      wait "$wdapp" 2>/dev/null || true
-      if [[ "$wdec" -eq 0 ]] && grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$REPO_ROOT/tmp-wdweb.out"; then
-        grep -E '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$REPO_ROOT/tmp-wdweb.out"
-      else
-        echo "SKIP module-webdriver web suite (chromedriver/web env not healthy, exit ${wdec})"
-        tail -20 "$REPO_ROOT/tmp-wdweb.out" || true
-      fi
-    else
-      echo "SKIP module-webdriver web: chromedriver has no --url-base"
-    fi
+  echo "== module-webdriver web chromedriver =="
+  php -S 127.0.0.1:8000 -t vendor/codeception/module-webdriver/tests/data/app >/tmp/wdapp.log 2>&1 &
+  wdapp=$!
+  chromedriver --port=9515 --allowed-ips=127.0.0.1 --allowed-origins='*' --url-base=/wd/hub >/tmp/chromedriver.log 2>&1 &
+  wd=$!
+  sleep 2
+  set +e
+  php codecept run --no-ansi -c vendor/codeception/module-webdriver/ web --env chromedriver >"$REPO_ROOT/tmp-wdweb.out" 2>&1
+  wdec=$?
+  set -e
+  kill "$wd" "$wdapp" 2>/dev/null || true
+  wait "$wd" 2>/dev/null || true
+  wait "$wdapp" 2>/dev/null || true
+  if grep -qE '^(PHP )?Warning:' "$REPO_ROOT/tmp-wdweb.out"; then
+    echo "FAIL module-webdriver-web: Warning" >&2
+    cat "$REPO_ROOT/tmp-wdweb.out" >&2
+    exit 1
   fi
+  if grep -qE '^(PHP )?Deprecated:' "$REPO_ROOT/tmp-wdweb.out"; then
+    echo "FAIL module-webdriver-web: Deprecated" >&2
+    cat "$REPO_ROOT/tmp-wdweb.out" >&2
+    exit 1
+  fi
+  if [[ "$wdec" -ne 0 ]]; then
+    echo "FAIL module-webdriver-web: non-zero exit ${wdec}" >&2
+    cat "$REPO_ROOT/tmp-wdweb.out" >&2
+    exit "$wdec"
+  fi
+  if ! grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$REPO_ROOT/tmp-wdweb.out"; then
+    echo "FAIL module-webdriver-web: missing strict OK line" >&2
+    cat "$REPO_ROOT/tmp-wdweb.out" >&2
+    exit 1
+  fi
+  grep -E '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$REPO_ROOT/tmp-wdweb.out"
 
   echo "All system test steps completed."
 }
