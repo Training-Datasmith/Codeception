@@ -12,6 +12,13 @@
             "homepage":"https://codeception.com"
         }
     ],
+    "repositories": [
+        {
+            "type": "composer",
+            "url": "https://raw.githubusercontent.com/Training-Datasmith/composer-index/remote-test-2026-11-09",
+            "canonical": false
+        }
+    ],
     "minimum-stability": "RC",
 
     "require": {
@@ -29,32 +36,37 @@
         "psy/psysh": "^0.11.2 | ^0.12",
         "sebastian/comparator": "^4.0.5 | ^5.0 | ^6.0 | ^7.0 | ^8.0",
         "sebastian/diff": "^4.0.3 | ^5.0 | ^6.0 | ^7.0 | ^8.0",
-        "symfony/console": ">=5.4.24 <9.0",
-        "symfony/css-selector": ">=5.4.24 <9.0",
-        "symfony/event-dispatcher": ">=5.4.24 <9.0",
-        "symfony/finder": ">=5.4.24 <9.0",
-        "symfony/var-dumper": ">=5.4.24 <9.0",
-        "symfony/yaml": ">=5.4.24 <9.0"
+        "symfony/console": ">=5.4.24 <8.0",
+        "symfony/css-selector": ">=5.4.24 <8.0",
+        "symfony/event-dispatcher": ">=5.4.24 <8.0",
+        "symfony/finder": ">=5.4.24 <8.0",
+        "symfony/var-dumper": ">=5.4.24 <8.0",
+        "symfony/yaml": ">=5.4.24 <8.0"
     },
     "require-dev": {
         "ext-simplexml": "*",
         "codeception/lib-innerbrowser": "*@dev",
         "codeception/lib-web": "*@dev",
-        "codeception/module-asserts": "dev-master",
+        "codeception/module-asserts": "dev-remote-test-2026-10-07 as 3.3.0",
         "codeception/module-cli": "*@dev",
-        "codeception/module-db": "*@dev",
-        "codeception/module-filesystem": "*@dev",
-        "codeception/module-phpbrowser": "*@dev",
-        "codeception/module-webdriver": "*@dev",
+        "codeception/module-db": "dev-remote-test-2026-10-07 as 3.2.2",
+        "codeception/module-filesystem": "dev-remote-test-2026-10-07 as 3.0.2",
+        "codeception/module-phpbrowser": "dev-remote-test-2026-10-07 as 4.0.0",
+        "codeception/module-webdriver": "dev-remote-test-2026-10-07 as 4.0.5",
         "codeception/util-universalframework": "*@dev",
         "doctrine/orm": "^3.3",
         "jetbrains/phpstorm-attributes": "^1.0",
         "laravel-zero/phar-updater": "^1.4",
         "php-webdriver/webdriver": "^1.15",
+        "psr/http-client": "dev-remote-test-2026-10-07 as 1.0.3",
+        "psr/http-factory": "dev-remote-test-2026-10-07 as 1.1.0",
+        "psr/http-message": "dev-remote-test-2026-10-07 as 2.0.0",
         "stecman/symfony-console-completion": "^0.14 || ^0.15",
-        "symfony/dotenv": ">=5.4.24 <9.0",
-        "symfony/error-handler": ">=5.4.24 <9.0",
-        "symfony/process": ">=5.4.24 <9.0",
+        "symfony/dotenv": ">=5.4.24 <8.0",
+        "symfony/error-handler": ">=5.4.24 <8.0",
+        "symfony/polyfill-ctype": "dev-remote-test-2026-10-07 as 1.33.0",
+        "symfony/polyfill-mbstring": "dev-remote-test-2026-10-07 as 1.33.0",
+        "symfony/process": ">=5.4.24 <8.0",
         "vlucas/phpdotenv": "^5.1"
     },
     "conflict": {
@@ -76,7 +88,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "5.3.x-dev"
+            "dev-main": "5.3.x-dev",
+            "dev-remote-test-2026-10-07": "5.3.x-dev"
         }
     },
     "autoload": {
@@ -94,7 +107,8 @@
     "autoload-dev": {
         "psr-4": {
             "CodeceptionPhpunit\\Support\\": "tests/phpunit/Support/",
-            "CodeceptionPhpunit\\Tests\\": "tests/phpunit/"
+            "CodeceptionPhpunit\\Tests\\": "tests/phpunit/",
+            "CodeceptionSystem\\Tests\\": "tests/system/"
         },
         "classmap": [
             "tests/cli/_steps",
@@ -126,6 +140,7 @@
             "codeception/module-db": "source",
             "codeception/module-filesystem": "source",
             "codeception/module-phpbrowser": "source",
+            "codeception/module-webdriver": "source",
             "codeception/lib-innerbrowser": "source",
             "*": "dist"
         }
