@@ -26,7 +26,7 @@ $expected = [
     'codeception/module-db' => '3e8721f402c6c02e1ffa3e6426a94094ecb887c3',
     'codeception/module-filesystem' => 'f6e35a7f434f9fa95e731da3deb73b59ec2bf2d9',
     'codeception/module-phpbrowser' => '4d15cc1b991194af971915c96995acd2ce3168ee',
-    'codeception/module-webdriver' => '1c80230aa9b628accf74e68a0ff8bcd03346a50c',
+    'codeception/module-webdriver' => '45b22929877d04998d18c3b82e4be79a477c30cb',
     'psr/http-client' => 'd251c92d20c7a883c2cc9c7f0e467d15c3c2a795',
     'psr/http-factory' => 'f9a0862677e7b1b9bd8dc2ed459f48c7e06ff277',
     'psr/http-message' => 'c941fca6736161fe07e79fa83d85217b39411cef',
@@ -58,7 +58,45 @@ foreach ($expected as $package => $wantSha) {
         $failures++;
         continue;
     }
+    if ($package === 'codeception/module-webdriver') {
+        $pretty = $meta['pretty_version'] ?? '';
+        $aliases = $meta['aliases'] ?? [];
+        $aliasOk = is_string($pretty) && str_contains($pretty, '4.0.5');
+        if (!$aliasOk && is_array($aliases)) {
+            foreach ($aliases as $alias) {
+                if (is_string($alias) && str_contains($alias, '4.0.5')) {
+                    $aliasOk = true;
+                    break;
+                }
+            }
+        }
+        if (!$aliasOk) {
+            fwrite(STDERR, "Package {$package} missing expected 4.0.5 alias (pretty_version={$pretty})\n");
+            $failures++;
+            continue;
+        }
+    }
     fwrite(STDOUT, "OK pin {$package} @ {$wantSha}\n");
+}
+
+$installedJsonFile = $root . '/vendor/composer/installed.json';
+if (is_file($installedJsonFile)) {
+    /** @var array<string, mixed> $installedJson */
+    $installedJson = json_decode((string) file_get_contents($installedJsonFile), true, 512, JSON_THROW_ON_ERROR);
+    $packages = $installedJson['packages'] ?? [];
+    if (is_array($packages)) {
+        foreach ($packages as $pkg) {
+            if (!is_array($pkg) || ($pkg['name'] ?? '') !== 'codeception/module-webdriver') {
+                continue;
+            }
+            $ref = $pkg['source']['reference'] ?? '';
+            if (!is_string($ref) || $normalize($ref) !== $normalize($expected['codeception/module-webdriver'])) {
+                fwrite(STDERR, "installed.json SHA mismatch for codeception/module-webdriver\n");
+                $failures++;
+            }
+            break;
+        }
+    }
 }
 
 if ($failures > 0) {

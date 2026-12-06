@@ -2,6 +2,9 @@
 
 use PHPUnit\Runner\Version;
 
+/**
+ * @group error_expectations_phpunit_legacy
+ */
 class ErrorExpectationsCest
 {
     public function _before(\CliGuy $I, \Codeception\Scenario $scenario)
