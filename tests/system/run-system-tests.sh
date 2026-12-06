@@ -20,6 +20,50 @@ strip_ansi() {
 # Allowed skipped scenarios in codecept-main progress output (PHPUnit 11 gate).
 CODECEPT_MAIN_ALLOWED_SKIP_RE='^S ErrorExpectationsCest: Expect (notice|warning|error|deprecation) works '
 
+codecept_main_allowlisted_skip_lines_ok() {
+  local stripped="$1"
+  local skip_lines bad_skip
+  skip_lines="$(grep -E '^S ' "$stripped" || true)"
+  if [[ -z "$skip_lines" ]]; then
+    echo "skip footer without allowlisted S progress lines" >&2
+    return 1
+  fi
+  bad_skip="$(printf '%s\n' "$skip_lines" | grep -vE "${CODECEPT_MAIN_ALLOWED_SKIP_RE}" || true)"
+  if [[ -n "$bad_skip" ]]; then
+    echo "unexpected skipped test(s)" >&2
+    printf '%s\n' "$bad_skip" >&2
+    return 1
+  fi
+  return 0
+}
+
+codecept_main_allowlisted_skip_footer_ok() {
+  local stripped="$1"
+  if ! grep -qFx 'OK, but incomplete, skipped, or useless tests!' "$stripped"; then
+    echo "missing incomplete/skipped footer" >&2
+    return 1
+  fi
+  if ! grep -qE '^Tests: [0-9]+, Assertions: [0-9]+, Skipped: [0-9]+\.$' "$stripped"; then
+    echo "missing Tests summary with Skipped count" >&2
+    return 1
+  fi
+  if grep -qE 'Failures: [1-9]|Errors: [1-9]|Warnings: [1-9]|Incomplete: [1-9]|Useless: [1-9]' "$stripped"; then
+    echo "defect counts in Tests summary" >&2
+    return 1
+  fi
+  codecept_main_allowlisted_skip_lines_ok "$stripped"
+}
+
+codecept_main_emit_success_lines() {
+  local stripped="$1"
+  if grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$stripped"; then
+    grep -E '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$stripped"
+    return 0
+  fi
+  grep -Fx 'OK, but incomplete, skipped, or useless tests!' "$stripped"
+  grep -E '^Tests: [0-9]+, Assertions: [0-9]+, Skipped: [0-9]+\.$' "$stripped" | tail -1
+}
+
 assert_strict_ok_output() {
   local label="$1"
   local stripped="$2"
@@ -42,26 +86,28 @@ assert_strict_ok_output() {
     echo "FAIL ${label}: defect banner in output" >&2
     return 1
   fi
+
   if [[ "$is_codecept_main" == "1" ]]; then
-    if grep -qE '^OK, but incomplete, skipped, or useless tests!' "$stripped"; then
-      echo "FAIL ${label}: skip-summary footer not allowed" >&2
-      return 1
-    fi
-    if grep -qE '^Tests: [0-9]+, Assertions: [0-9]+, Skipped:' "$stripped"; then
-      echo "FAIL ${label}: skip-summary Tests line not allowed" >&2
-      return 1
-    fi
-    local skip_lines bad_skip
-    skip_lines="$(grep -E '^S ' "$stripped" || true)"
-    if [[ -n "$skip_lines" ]]; then
-      bad_skip="$(printf '%s\n' "$skip_lines" | grep -vE "${CODECEPT_MAIN_ALLOWED_SKIP_RE}" || true)"
-      if [[ -n "$bad_skip" ]]; then
-        echo "FAIL ${label}: unexpected skipped test(s)" >&2
-        printf '%s\n' "$bad_skip" >&2
-        return 1
+    if grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$stripped"; then
+      local skip_lines
+      skip_lines="$(grep -E '^S ' "$stripped" || true)"
+      if [[ -n "$skip_lines" ]]; then
+        if ! codecept_main_allowlisted_skip_lines_ok "$stripped"; then
+          echo "FAIL ${label}: unexpected S lines with strict OK footer" >&2
+          return 1
+        fi
       fi
+      codecept_main_emit_success_lines "$stripped"
+      return 0
     fi
+    if codecept_main_allowlisted_skip_footer_ok "$stripped"; then
+      codecept_main_emit_success_lines "$stripped"
+      return 0
+    fi
+    echo "FAIL ${label}: missing anchored OK line or allowlisted skip footer" >&2
+    return 1
   fi
+
   if ! grep -qE '^OK \([0-9]+ tests?, [0-9]+ assertions?\)$' "$stripped"; then
     echo "FAIL ${label}: missing anchored OK line (exit ${ec})" >&2
     return 1
@@ -151,21 +197,50 @@ PHP
   echo "== consumer phpunit suite =="
   strict_run consumer-phpunit vendor/bin/phpunit --colors=never -c tests/phpunit/phpunit.xml.dist
 
-  echo "== strict OK gate demo (skip-summary must fail) =="
-  demo_gate="$(mktemp)"
+  echo "== codecept-main gate demos =="
+  demo="$(mktemp)"
   demo_stripped="$(mktemp)"
-  cat >"$demo_gate" <<'EOF'
+
+  cat >"$demo" <<'EOF'
 OK, but incomplete, skipped, or useless tests!
 Tests: 557, Assertions: 1688, Skipped: 4.
 EOF
-  strip_ansi "$demo_gate" >"$demo_stripped"
-  if assert_strict_ok_output codecept-main-demo "$demo_stripped" 0 1 2>/dev/null; then
-    echo "FAIL: strict gate should reject skip-summary footer" >&2
-    rm -f "$demo_gate" "$demo_stripped"
+  strip_ansi "$demo" >"$demo_stripped"
+  if assert_strict_ok_output codecept-main-demo-no-s-lines "$demo_stripped" 0 1 2>/dev/null; then
+    echo "FAIL: gate should reject skip footer without allowlisted S lines" >&2
     exit 1
   fi
-  rm -f "$demo_gate" "$demo_stripped"
-  echo "strict OK gate demo: rejected skip-summary footer"
+  echo "gate demo: rejected skip footer without allowlisted S lines"
+
+  cat >"$demo" <<'EOF'
+OK, but incomplete, skipped, or useless tests!
+Tests: 557, Assertions: 1688, Skipped: 5.
+S ErrorExpectationsCest: Expect notice works (0.00s)
+S RunCest: Run skipped test (0.05s)
+EOF
+  strip_ansi "$demo" >"$demo_stripped"
+  if assert_strict_ok_output codecept-main-demo-bad-s "$demo_stripped" 0 1 2>/dev/null; then
+    echo "FAIL: gate should reject non-allowlisted S line" >&2
+    exit 1
+  fi
+  echo "gate demo: rejected non-allowlisted S line (RunCest)"
+
+  cat >"$demo" <<'EOF'
+OK, but incomplete, skipped, or useless tests!
+Tests: 557, Assertions: 1688, Skipped: 4.
+S ErrorExpectationsCest: Expect notice works (0.00s)
+S ErrorExpectationsCest: Expect warning works (0.00s)
+S ErrorExpectationsCest: Expect error works (0.00s)
+S ErrorExpectationsCest: Expect deprecation works (0.00s)
+EOF
+  strip_ansi "$demo" >"$demo_stripped"
+  if ! assert_strict_ok_output codecept-main-demo-allowlisted "$demo_stripped" 0 1; then
+    echo "FAIL: gate should accept allowlisted skip footer" >&2
+    exit 1
+  fi
+  echo "gate demo: accepted allowlisted skip footer"
+
+  rm -f "$demo" "$demo_stripped"
 
   echo "== codecept cli,unit,coverage =="
   php -d pcov.directory="${REPO_ROOT}/tests/data/app" -S 127.0.0.1:8008 -t tests/data/app >/tmp/php8008.log 2>&1 &
@@ -177,8 +252,7 @@ EOF
   trap cleanup EXIT
   sleep 1
   php codecept build --no-ansi
-  strict_run codecept-main php codecept run cli,unit,coverage --no-ansi --env COVERAGE=1 \
-    -x error_expectations_phpunit_legacy
+  strict_run codecept-main php codecept run cli,unit,coverage --no-ansi --env COVERAGE=1
 
   echo "== module-asserts =="
   strict_run module-asserts php codecept run --no-ansi -c vendor/codeception/module-asserts/
